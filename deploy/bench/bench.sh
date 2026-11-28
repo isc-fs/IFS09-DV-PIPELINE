@@ -7,6 +7,10 @@
 # ROS 2. It is the script of the commit being benchmarked, copied over each job.
 #
 #   bench.sh checkout <commit>   fetch and check out that commit (detached) in the repo
+#   bench.sh overlay             read a tar of extra ROS packages on stdin into the workspace
+#                                (src/bench_overlay/): sim_supervisor, which the sim pipeline
+#                                launches and which lives in IFSSIM, not here
+#   bench.sh profile             read a Fast DDS profile on stdin, kept for `start`
 #   bench.sh build               colcon build the workspace (symlink install)
 #   bench.sh start               start the pipeline in the background; waits until it stays up
 #   bench.sh stop                stop it (SIGINT to its process group, then SIGKILL)
@@ -24,8 +28,9 @@
 #   RMW_IMPLEMENTATION  DDS to use                  (default rmw_fastrtps_cpp: the sim bridge's; the
 #                                                    car's CycloneDDS and Fast DDS don't see each other)
 #   ROS_DOMAIN_ID    DDS domain                     (default 0, the bridge's)
-#   DV_FASTDDS_PROFILE  a Fast DDS profile file, for FASTRTPS_DEFAULT_PROFILES_FILE (the agent
-#                                                    sends the bridge's, tuned for its 1.4 MB LiDAR clouds)
+#   DV_FASTDDS_PROFILE  a Fast DDS profile file, for FASTRTPS_DEFAULT_PROFILES_FILE (default the one
+#                                                    `profile` stored, if any: the bridge's, tuned for its
+#                                                    1.4 MB LiDAR clouds)
 #   BENCH_STATE      pid file and log folder        (default ~/.ifs-bench)
 #   BENCH_UP_S       seconds the pipeline must stay up after start (default 5)
 #
@@ -89,6 +94,22 @@ cmd_checkout() {
     echo "at $(git rev-parse HEAD) in $r"
 }
 
+cmd_overlay() {
+    running && die "the pipeline is running: stop it first"
+    local dir="$DV_WS/src/bench_overlay"
+    rm -rf "$dir"
+    mkdir -p "$dir"
+    # packages only: no absolute paths, nothing outside the folder
+    tar -x -C "$dir" --no-same-owner --no-same-permissions -f - || die "couldn't read the tar"
+    echo "overlay: $(ls "$dir" | tr '\n' ' ')"
+}
+
+cmd_profile() {
+    mkdir -p "$STATE"
+    cat > "$STATE/fastdds_profile.xml.new" && mv "$STATE/fastdds_profile.xml.new" "$STATE/fastdds_profile.xml"
+    echo "profile stored"
+}
+
 cmd_build() {
     running && die "the pipeline is running: stop it first"
     ros_env
@@ -109,6 +130,7 @@ cmd_start() {
     # running pipeline cares, not the build.
     export RMW_IMPLEMENTATION="${RMW_IMPLEMENTATION:-rmw_fastrtps_cpp}"
     export ROS_DOMAIN_ID="${ROS_DOMAIN_ID:-0}"
+    [ -z "${DV_FASTDDS_PROFILE:-}" ] && [ -f "$STATE/fastdds_profile.xml" ] && DV_FASTDDS_PROFILE="$STATE/fastdds_profile.xml"
     if [ -n "${DV_FASTDDS_PROFILE:-}" ]; then
         [ -f "$DV_FASTDDS_PROFILE" ] || die "DV_FASTDDS_PROFILE $DV_FASTDDS_PROFILE isn't a file"
         export FASTRTPS_DEFAULT_PROFILES_FILE="$DV_FASTDDS_PROFILE"
@@ -128,6 +150,12 @@ cmd_start() {
             die "the pipeline exited within $UP_S s (log: $LOGFILE)"
         fi
     done
+    # `ros2 launch` can survive a launch error for a while as it shuts its nodes down
+    if grep -q -E "Caught exception in launch|process has died" "$LOGFILE"; then
+        tail -n 20 "$LOGFILE" >&2 || true
+        cmd_stop >/dev/null 2>&1 || true
+        die "the pipeline's launch failed (log: $LOGFILE)"
+    fi
     echo "started, pid $(cat "$PIDFILE"), log $LOGFILE"
 }
 
@@ -164,10 +192,12 @@ cmd_status() {
 
 case "${1:-}" in
     checkout) shift; cmd_checkout "$@" ;;
+    overlay)  cmd_overlay ;;
+    profile)  cmd_profile ;;
     build)    cmd_build ;;
     start)    cmd_start ;;
     stop)     cmd_stop ;;
     sha)      cmd_sha ;;
     status)   cmd_status ;;
-    *) sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
+    *) sed -n '2,40p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
 esac
