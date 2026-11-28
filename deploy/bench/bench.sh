@@ -52,7 +52,6 @@ ros_env() {
     [ -f "$HOME/ros2_ws/install/local_setup.bash" ] && source "$HOME/ros2_ws/install/local_setup.bash"
     [ -f "$DV_WS/install/local_setup.bash" ] && source "$DV_WS/install/local_setup.bash"
     set -u
-    export RMW_IMPLEMENTATION="${RMW_IMPLEMENTATION:-rmw_cyclonedds_cpp}"
 }
 
 running() {
@@ -97,6 +96,8 @@ cmd_start() {
     running && die "already running (pid $(cat "$PIDFILE")); stop it first"
     mkdir -p "$STATE"
     ros_env
+    # the car's DDS (deploy/cyclonedds.env); only the running pipeline cares, not the build
+    export RMW_IMPLEMENTATION="${RMW_IMPLEMENTATION:-rmw_cyclonedds_cpp}"
     command -v ros2 >/dev/null || die "ros2 isn't on the path"
     : > "$LOGFILE"
     # its own session, so stop can signal the whole launch tree
