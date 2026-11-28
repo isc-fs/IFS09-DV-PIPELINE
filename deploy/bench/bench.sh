@@ -28,6 +28,7 @@
 #   RMW_IMPLEMENTATION  DDS to use                  (default rmw_fastrtps_cpp: the sim bridge's; the
 #                                                    car's CycloneDDS and Fast DDS don't see each other)
 #   ROS_DOMAIN_ID    DDS domain                     (default 0, the bridge's)
+#   NUMBA_CACHE_DIR  Numba JIT cache                (default ~/.cache/dv_numba, kept between jobs)
 #   DV_FASTDDS_PROFILE  a Fast DDS profile file, for FASTRTPS_DEFAULT_PROFILES_FILE (default the one
 #                                                    `profile` stored, if any: the bridge's, tuned for its
 #                                                    1.4 MB LiDAR clouds)
@@ -130,6 +131,9 @@ cmd_start() {
     # running pipeline cares, not the build.
     export RMW_IMPLEMENTATION="${RMW_IMPLEMENTATION:-rmw_fastrtps_cpp}"
     export ROS_DOMAIN_ID="${ROS_DOMAIN_ID:-0}"
+    # a persistent Numba JIT cache, as dv-pipeline.service has: a cold start compiles for 40-75 s
+    # (path planning alone ~37 s), longer than the benchmark waits for the pipeline to be ready
+    export NUMBA_CACHE_DIR="${NUMBA_CACHE_DIR:-$HOME/.cache/dv_numba}"
     [ -z "${DV_FASTDDS_PROFILE:-}" ] && [ -f "$STATE/fastdds_profile.xml" ] && DV_FASTDDS_PROFILE="$STATE/fastdds_profile.xml"
     if [ -n "${DV_FASTDDS_PROFILE:-}" ]; then
         [ -f "$DV_FASTDDS_PROFILE" ] || die "DV_FASTDDS_PROFILE $DV_FASTDDS_PROFILE isn't a file"
