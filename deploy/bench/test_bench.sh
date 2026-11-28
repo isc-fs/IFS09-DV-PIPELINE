@@ -42,7 +42,7 @@ mkdir -p "$BENCH_STATE"
 
 "$HERE/bench.sh" start >/dev/null
 "$HERE/bench.sh" status >/dev/null || fail "not running after start"; ok "start stays up"
-grep -q "ros2 launch bringup car_pipeline.launch.py" "$BENCH_STATE/pipeline.log" || fail "wrong launch"; ok "launches the pipeline"
+grep -q "ros2 launch bringup sim_pipeline.launch.py" "$BENCH_STATE/pipeline.log" || fail "wrong launch"; ok "launches the pipeline"
 "$HERE/bench.sh" start 2>/dev/null && fail "started twice" || ok "refuses a second start"
 "$HERE/bench.sh" checkout "$A" 2>/dev/null && fail "checked out while running" || ok "refuses to check out while running"
 PID=$(cat "$BENCH_STATE/pipeline.pid")

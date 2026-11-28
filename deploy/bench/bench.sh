@@ -17,7 +17,15 @@
 #   DV_WS            colcon workspace               (default ~/dv_ws)
 #   DV_REPO          this repo's checkout           (default the first of $DV_WS/src/IFS09-DV-PIPELINE,
 #                                                    $DV_WS/src/IFS08-DV-PIPELINE that exists)
-#   DV_LAUNCH        what `ros2 launch` runs        (default "bringup car_pipeline.launch.py")
+#   DV_LAUNCH        what `ros2 launch` runs        (default "bringup sim_pipeline.launch.py": the
+#                                                    pipeline wired to the IFSSIM bridge's topics, with
+#                                                    sim_supervisor; car_pipeline.launch.py is the
+#                                                    car's own surface and would sit idle)
+#   RMW_IMPLEMENTATION  DDS to use                  (default rmw_fastrtps_cpp: the sim bridge's; the
+#                                                    car's CycloneDDS and Fast DDS don't see each other)
+#   ROS_DOMAIN_ID    DDS domain                     (default 0, the bridge's)
+#   DV_FASTDDS_PROFILE  a Fast DDS profile file, for FASTRTPS_DEFAULT_PROFILES_FILE (the agent
+#                                                    sends the bridge's, tuned for its 1.4 MB LiDAR clouds)
 #   BENCH_STATE      pid file and log folder        (default ~/.ifs-bench)
 #   BENCH_UP_S       seconds the pipeline must stay up after start (default 5)
 #
@@ -29,7 +37,7 @@ set -euo pipefail
 DV_WS="${DV_WS:-$HOME/dv_ws}"
 STATE="${BENCH_STATE:-$HOME/.ifs-bench}"
 UP_S="${BENCH_UP_S:-5}"
-LAUNCH="${DV_LAUNCH:-bringup car_pipeline.launch.py}"
+LAUNCH="${DV_LAUNCH:-bringup sim_pipeline.launch.py}"
 PIDFILE="$STATE/pipeline.pid"
 LOGFILE="$STATE/pipeline.log"
 
@@ -96,8 +104,15 @@ cmd_start() {
     running && die "already running (pid $(cat "$PIDFILE")); stop it first"
     mkdir -p "$STATE"
     ros_env
-    # the car's DDS (deploy/cyclonedds.env); only the running pipeline cares, not the build
-    export RMW_IMPLEMENTATION="${RMW_IMPLEMENTATION:-rmw_cyclonedds_cpp}"
+    # the benchmark's bridge runs Fast DDS on domain 0 (IFSSIM docker/dv_pipeline_stack); DDS
+    # implementations don't interoperate, so the car's CycloneDDS can't be used here. Only the
+    # running pipeline cares, not the build.
+    export RMW_IMPLEMENTATION="${RMW_IMPLEMENTATION:-rmw_fastrtps_cpp}"
+    export ROS_DOMAIN_ID="${ROS_DOMAIN_ID:-0}"
+    if [ -n "${DV_FASTDDS_PROFILE:-}" ]; then
+        [ -f "$DV_FASTDDS_PROFILE" ] || die "DV_FASTDDS_PROFILE $DV_FASTDDS_PROFILE isn't a file"
+        export FASTRTPS_DEFAULT_PROFILES_FILE="$DV_FASTDDS_PROFILE"
+    fi
     command -v ros2 >/dev/null || die "ros2 isn't on the path"
     : > "$LOGFILE"
     # its own session, so stop can signal the whole launch tree
