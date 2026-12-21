@@ -1,0 +1,93 @@
+name: Benchmark snapshots older than 30 days
+
+# `ifsbench snapshot` pushes a working copy as a hidden ref, refs/bench/<login>/<id>, so a benchmark
+# runner can fetch it. They show up in no branch list, and nothing removes them.
+#
+# Every week this lists the ones over 30 days old, in the run's summary, and deletes nothing. To delete
+# what it lists, run it by hand (Actions > this workflow > Run workflow) with "delete" ticked. Only
+# refs/bench/* is ever touched. A job that used a deleted snapshot keeps its results, but can't be run again.
+#
+# Age: the date in the id (20261221-1a2b3c4d5e), or for ids without one the commit's date, which for a
+# snapshot of unchanged code is older than the snapshot itself.
+on:
+  schedule:
+    - cron: '30 9 * * 1'   # Mondays 09:30 UTC
+  workflow_dispatch:
+    inputs:
+      delete:
+        description: Delete the listed snapshots
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+env:
+  GH_TOKEN: ${{ github.token }}
+  MAX_DAYS: '30'
+
+jobs:
+  list:
+    name: List old snapshots
+    runs-on: ubuntu-latest
+    outputs:
+      old: ${{ steps.list.outputs.old }}
+    steps:
+      - id: list
+        shell: bash
+        run: |
+          set -euo pipefail
+          now=$(date +%s) old='' total=0 count=0
+          gh api --paginate "repos/${GITHUB_REPOSITORY}/git/matching-refs/bench/" \
+            --jq '.[] | [.ref, .object.sha] | @tsv' > refs.tsv
+          {
+            echo "### Benchmark snapshots older than ${MAX_DAYS} days"
+            echo
+            echo "| snapshot | age from | age |"
+            echo "|---|---|---|"
+          } >> "$GITHUB_STEP_SUMMARY"
+          while IFS=$'\t' read -r ref sha; do
+            [[ "$ref" =~ ^refs/bench/[A-Za-z0-9-]+/[A-Za-z0-9._-]+$ ]] || continue
+            total=$((total + 1))
+            id=${ref##*/}
+            if [[ "$id" =~ ^(20[0-9]{6})- ]] && taken=$(date -d "${BASH_REMATCH[1]}" +%s 2>/dev/null); then
+              from="its id"
+            else
+              taken=$(date -d "$(gh api "repos/${GITHUB_REPOSITORY}/git/commits/${sha}" --jq .committer.date)" +%s)
+              from="its commit"
+            fi
+            age=$(( (now - taken) / 86400 ))
+            [ "$age" -gt "$MAX_DAYS" ] || continue
+            echo "| \`$ref\` | $from | $age days |" >> "$GITHUB_STEP_SUMMARY"
+            old+="$ref $sha"$'\n'
+            count=$((count + 1))
+          done < refs.tsv
+          {
+            echo
+            echo "**${count}** of ${total} snapshots. Nothing is deleted unless the run was started with \"delete\" ticked."
+          } >> "$GITHUB_STEP_SUMMARY"
+          { echo 'old<<END_OF_LIST'; printf '%s' "$old"; echo 'END_OF_LIST'; } >> "$GITHUB_OUTPUT"
+
+  delete:
+    name: Delete them
+    needs: list
+    if: github.event_name == 'workflow_dispatch' && inputs.delete && needs.list.outputs.old != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - shell: bash
+        env:
+          OLD: ${{ needs.list.outputs.old }}
+        run: |
+          set -euo pipefail
+          while read -r ref sha; do
+            [[ "$ref" == refs/bench/* ]] || continue
+            # only if it still points at what was listed
+            if [ "$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/${ref#refs/}" --jq .object.sha)" = "$sha" ]; then
+              gh api -X DELETE "repos/${GITHUB_REPOSITORY}/git/${ref}"
+              echo "- deleted \`$ref\` ($sha)" >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "- kept \`$ref\`: it changed meanwhile" >> "$GITHUB_STEP_SUMMARY"
+            fi
+          done <<< "$OLD"
