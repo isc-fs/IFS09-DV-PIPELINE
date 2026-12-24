@@ -20,6 +20,7 @@ def test_the_path_carries_the_scans_stamp(monkeypatch):
     rclpy.init()
     try:
         node = pp.PathPlanningNode()
+        node._reset_stats()
         sent = []
         node.publisher_path = SimpleNamespace(publish=sent.append)
         node.publisher_debug = SimpleNamespace(publish=lambda msg: None)
