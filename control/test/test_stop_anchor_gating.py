@@ -195,3 +195,11 @@ def test_final_lap_true_from_the_start_is_unchanged(node):
     _past_start(node)
     node._on_orange(_gate())
     assert node._stop_latched
+
+
+def test_ignores_a_final_lap_rise_before_the_car_has_moved(node):
+    """The previous trackdrive's latched True can arrive after this mission's False."""
+    node._travelled = 0.0
+    node._on_final_lap(Bool(data=False))
+    node._on_final_lap(Bool(data=True))
+    assert node._final_lap is False
