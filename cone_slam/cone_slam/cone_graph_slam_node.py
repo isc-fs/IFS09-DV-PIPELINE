@@ -903,11 +903,6 @@ class ConeGraphSlamNode(BaseLifecycleNode):
                 Track, "/testing_only/track", self._on_track, track_qos
             )
 
-        # Activate first: a lifecycle publisher silently drops whatever is
-        # published before this. /slam/final_lap=false was lost that way, so
-        # control stopped trackdrive after lap 1.
-        result = super().on_activate(state)
-
         # Latch /slam/finished=false on activate (#384 stub). The
         # publisher exists from on_configure; this fires the default
         # value so a subscriber that joins between configure and
@@ -921,7 +916,7 @@ class ConeGraphSlamNode(BaseLifecycleNode):
         self._publish_final_lap(force=True)
         self._publish_stop_request(force=True)
 
-        return result
+        return super().on_activate(state)
 
     def on_deactivate(self, state: LifecycleState) -> TransitionCallbackReturn:
         self.get_logger().info("on_deactivate: dropping subscriptions")
