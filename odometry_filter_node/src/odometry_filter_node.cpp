@@ -13,6 +13,10 @@
 //   /odom                          (nav_msgs/Odometry @ 100 Hz, lifecycle pub)
 //   /odom_diag/yaw_residual_rad_s  (std_msgs/Float32 @ 100 Hz)
 //   /odom_diag/slip_flag           (std_msgs/Bool    @ 100 Hz)
+//   /odom_diag/latency_ms          (std_msgs/Float32 @ 100 Hz, only while
+//                        someone subscribes: the time the filter worked for
+//                        this /odom, its sensor callbacks since the last one
+//                        included)
 //
 // Broadcasts:
 //   odom → base_link TF @ 100 Hz (alongside the Odometry message —
@@ -103,6 +107,8 @@ class OdometryFilterNode : public node_base_cpp::BaseLifecycleNode {
       "/odom_diag/yaw_residual_rad_s", 10);
     slip_flag_pub_ = create_publisher<std_msgs::msg::Bool>(
       "/odom_diag/slip_flag", 10);
+    latency_pub_ = create_publisher<std_msgs::msg::Float32>(
+      "/odom_diag/latency_ms", 10);
 
     tf_broadcaster_ = std::make_shared<tf2_ros::TransformBroadcaster>(this);
 
@@ -138,6 +144,7 @@ class OdometryFilterNode : public node_base_cpp::BaseLifecycleNode {
     // stationary calibration window.
     filter_->reset();
     first_publish_logged_ = false;
+    busy_ = std::chrono::steady_clock::duration::zero();
 
     // IMU — BEST_EFFORT, deep queue (2000). The bridge publishes at
     // ~400 Hz; we want to absorb backlog whenever the publish timer
@@ -170,7 +177,7 @@ class OdometryFilterNode : public node_base_cpp::BaseLifecycleNode {
       this, get_clock(),
       rclcpp::Duration(
         std::chrono::duration_cast<std::chrono::nanoseconds>(period)),
-      std::bind(&OdometryFilterNode::publish_odom, this));
+      std::bind(&OdometryFilterNode::on_timer, this));
 
     return BaseLifecycleNode::on_activate(state);
   }
@@ -193,17 +200,26 @@ class OdometryFilterNode : public node_base_cpp::BaseLifecycleNode {
     odom_pub_.reset();
     yaw_residual_pub_.reset();
     slip_flag_pub_.reset();
+    latency_pub_.reset();
     tf_broadcaster_.reset();
     filter_.reset();
     return CallbackReturn::SUCCESS;
   }
 
  private:
+  // Adds the time a callback takes to busy_ (one thread runs them all).
+  struct Busy {
+    std::chrono::steady_clock::duration & total;
+    std::chrono::steady_clock::time_point t0{std::chrono::steady_clock::now()};
+    ~Busy() {total += std::chrono::steady_clock::now() - t0;}
+  };
+
   // ------------------------------------------------------------------
   // Callbacks
   // ------------------------------------------------------------------
   void on_imu(const sensor_msgs::msg::Imu::SharedPtr msg) {
     if (!filter_) {return;}
+    const Busy busy{busy_};
     const double t = static_cast<double>(msg->header.stamp.sec) +
                      static_cast<double>(msg->header.stamp.nanosec) * 1e-9;
     const Eigen::Vector3d accel(
@@ -219,17 +235,32 @@ class OdometryFilterNode : public node_base_cpp::BaseLifecycleNode {
 
   void on_rpm(const std_msgs::msg::Float32::SharedPtr msg) {
     if (!filter_) {return;}
+    const Busy busy{busy_};
     filter_->push_rpm(now().seconds(), static_cast<double>(msg->data));
   }
 
   void on_steering(const std_msgs::msg::Float32::SharedPtr msg) {
     if (!filter_) {return;}
+    const Busy busy{busy_};
     filter_->push_steering(now().seconds(), static_cast<double>(msg->data));
   }
 
   // ------------------------------------------------------------------
   // Publish timer
   // ------------------------------------------------------------------
+  void on_timer() {
+    {
+      const Busy busy{busy_};
+      publish_odom();
+    }
+    if (filter_ && filter_->is_calibrated() && latency_pub_->get_subscription_count() > 0) {
+      std_msgs::msg::Float32 ms;
+      ms.data = std::chrono::duration<float, std::milli>(busy_).count();
+      latency_pub_->publish(ms);
+    }
+    busy_ = std::chrono::steady_clock::duration::zero();
+  }
+
   void publish_odom() {
     if (!filter_ || !filter_->is_calibrated()) {return;}
 
@@ -331,6 +362,7 @@ class OdometryFilterNode : public node_base_cpp::BaseLifecycleNode {
   rclcpp_lifecycle::LifecyclePublisher<nav_msgs::msg::Odometry>::SharedPtr odom_pub_;
   rclcpp_lifecycle::LifecyclePublisher<std_msgs::msg::Float32>::SharedPtr yaw_residual_pub_;
   rclcpp_lifecycle::LifecyclePublisher<std_msgs::msg::Bool>::SharedPtr slip_flag_pub_;
+  rclcpp_lifecycle::LifecyclePublisher<std_msgs::msg::Float32>::SharedPtr latency_pub_;
 
   std::shared_ptr<tf2_ros::TransformBroadcaster> tf_broadcaster_;
 
@@ -344,6 +376,7 @@ class OdometryFilterNode : public node_base_cpp::BaseLifecycleNode {
   std::string odom_frame_{"odom"};
   std::string base_frame_{"base_link"};
   bool first_publish_logged_{false};
+  std::chrono::steady_clock::duration busy_{};  // since the last /odom
 };
 
 }  // namespace odometry_filter_node
