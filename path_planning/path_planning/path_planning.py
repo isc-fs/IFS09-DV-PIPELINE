@@ -494,6 +494,8 @@ class PathPlanningNode(BaseLifecycleNode):
 
         out = Path()
         out.header.frame_id = "map"
+        # The LiDAR scan this path comes from: every marker of /Conos carries it.
+        out.header.stamp = msg.markers[0].header.stamp
         for p in path_points:
             out.poses.append(_pose_stamped(p.x, p.y, p.yaw, p.curvature))
 

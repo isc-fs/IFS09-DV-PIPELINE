@@ -13,6 +13,7 @@
   <depend>lifecycle_msgs</depend>
   <depend>node_base</depend>
   <depend>dv_msgs</depend>
+  <depend>builtin_interfaces</depend>
   <depend>fs_msgs</depend>
   <depend>std_msgs</depend>
   <depend>nav_msgs</depend>

@@ -35,6 +35,7 @@ from node_base.base_lifecycle_node import BaseLifecycleNode
 from rclpy.lifecycle import TransitionCallbackReturn, State as LifecycleState
 from rclpy.qos import QoSProfile, DurabilityPolicy, ReliabilityPolicy
 
+from builtin_interfaces.msg import Time
 from fs_msgs.msg import ControlCommand
 from nav_msgs.msg import Odometry, Path
 from std_msgs.msg import Bool, Float32
@@ -107,6 +108,7 @@ class ControlNode(BaseLifecycleNode):
         # ReferenceTrajectory builder falls back to its own finite-
         # difference κ when this list is empty or all-zero.
         self._latest_path_kappas: list[float] = []
+        self._latest_path_stamp = Time()
         # Big-orange forward distances (base_link frame) — captured at the
         # tick when the gate is first detected, then frozen as a stop anchor
         # in odom frame (see _on_orange / _stop_distance).
@@ -226,6 +228,7 @@ class ControlNode(BaseLifecycleNode):
         self._latest_path_xs = []
         self._latest_path_ys = []
         self._latest_path_kappas = []
+        self._latest_path_stamp = Time()
         self._stop_anchor_xy = None
         self._stop_dir = (0.0, 0.0)
         self._stop_latched = False
@@ -606,6 +609,7 @@ class ControlNode(BaseLifecycleNode):
         # curvature (FaSTTUBe analytical κ). See path_planning's
         # _pose_stamped for the encoding rationale.
         self._latest_path_kappas = [p.pose.position.z for p in msg.poses]
+        self._latest_path_stamp = msg.header.stamp
 
     def _on_final_lap(self, msg: Bool) -> None:
         """Track SLAM's 'the next gate is the closing one' signal.
@@ -806,6 +810,9 @@ class ControlNode(BaseLifecycleNode):
         self._last_regen    = cmd.brake
         self._last_steering = cmd.steering
 
+        # The LiDAR scan of the path this command follows, so scan-to-command
+        # time can be measured. The fail-safe zero commands above keep it empty.
+        cmd.header.stamp = self._latest_path_stamp
         self._cmd_pub.publish(cmd)
 
         # Diagnostic publish (#260 follow-up). v_set vs SLAM v shows

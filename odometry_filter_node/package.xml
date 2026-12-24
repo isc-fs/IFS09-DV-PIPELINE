@@ -7,7 +7,7 @@
     Lifecycle-managed ROS 2 node that drives the OdometryFilter EKF
     (provided by the odometry_filter package). Subscribes to /imu,
     /motor_rpm, /steering_angle; publishes /odom (with covariance) +
-    /odom_diag/{yaw_residual_rad_s, slip_flag}; broadcasts
+    /odom_diag/{yaw_residual_rad_s, slip_flag, latency_ms}; broadcasts
     odom→base_link TF at 100 Hz. Inherits node_base_cpp's
     BaseLifecycleNode for the standard ~/setup plumbing.
 
