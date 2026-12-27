@@ -404,6 +404,16 @@ class ConeGraphSlamNode(BaseLifecycleNode):
         self.declare_parameter("loc_prior_sigma_xy_m", 0.30)
         self.declare_parameter("loc_prior_sigma_yaw_rad", 0.05)
 
+        # --- Minimum cone uncertainty ----------------------------------
+        # Detection reports a σ_xy of 6-7 cm per cone, less than the error
+        # it makes, and trusting cones that much bends the lap-1 map so the
+        # loop does not close (#55). Every cone gets at least this σ, in
+        # mapping and localization. 0 = off. The value is SENSITIVE: over
+        # 49 replayed sim trackdrives with deskewed cones, runs whose map
+        # was > 0.5 m off when frozen were 12 at 0, 6 at 0.15, 0 at 0.20,
+        # 15 at 0.25 and 36 at 0.30.
+        self.declare_parameter("min_cone_sigma_m", 0.20)
+
         # --- Mission completion → /slam/finished (#384) ----------------
         # Lap/distance completion detector (see lap_counter.LapCounter).
         # Origin ≈ spawn ≈ start/finish, so lap counting reuses the
@@ -1877,8 +1887,8 @@ class ConeGraphSlamNode(BaseLifecycleNode):
                 fallback = m.header.stamp
         return fallback
 
-    @staticmethod
-    def _observations_from_markers(msg: MarkerArray) -> list[Observation]:
+    def _observations_from_markers(self, msg: MarkerArray) -> list[Observation]:
+        min_sigma = float(self.get_parameter("min_cone_sigma_m").value)
         out: list[Observation] = []
         for m in msg.markers:
             # The first marker in the array is action=DELETEALL with
@@ -1895,6 +1905,8 @@ class ConeGraphSlamNode(BaseLifecycleNode):
             # legacy 0.1 default flags "no σ reported" and SLAM falls
             # back to its range-only formula for backward compat.
             sigma_xy = m.scale.x if (m.scale.x > 0.0 and m.scale.x != 0.1) else -1.0
+            if min_sigma > 0.0:
+                sigma_xy = max(sigma_xy, min_sigma)
             out.append(
                 Observation(
                     body_x=x,

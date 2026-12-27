@@ -81,6 +81,7 @@ slam_node:
     laps_to_finish: -1
     finish_distance_m: -1.0
     finish_standstill_speed_mps: 0.5
+    min_cone_sigma_m: 0.2  # 0 = off; sensitive, 0.25 already loses loop closures in replay
     debug_gt_range_m: 25.0
     debug_gt_min_range_m: 0.5
     debug_gt_hfov_deg: 60.0
