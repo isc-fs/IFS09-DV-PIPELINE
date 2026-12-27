@@ -1,7 +1,7 @@
 """The node applies the deskew only to clouds with point times and a fresh /odom.
 
-The sim cloud has no ``timestamp`` field: its cones must come out untouched and
-no /odom reader may be created.
+A cloud with no ``timestamp`` field must leave the cones untouched and create no
+/odom reader; so must `deskew_cones: false`.
 """
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ CONES = [ConeObservation(x=6.0, y=1.5, height_m=0.3, sigma_xy=0.05)]
 
 
 class _Log:
-    def warn(self, *_a, **_k):
+    def warning(self, *_a, **_k):
         pass
 
 
@@ -31,12 +31,12 @@ def node():
     n = object.__new__(cdn.ConeDetectionNode)
     n.created = []
     n.create_subscription = lambda t, topic, cb, qos: n.created.append(topic) or object()
-    params = {"deskew_cones": True, "deskew_odom_topic": "/odom"}
+    params = {"deskew_cones": True}
+    n.params = params
     n.get_parameter = lambda name: SimpleNamespace(value=params[name])
     n.get_logger = lambda: _Log()
     n._sub_odom = None
     n._odom = None
-    n._deskew_warned = False
     return n
 
 
@@ -52,7 +52,7 @@ def _msg(with_time: bool) -> PointCloud2:
     return m
 
 
-def test_sim_cloud_is_untouched_and_opens_no_odom_reader(node):
+def test_cloud_without_times_is_untouched_and_opens_no_odom_reader(node):
     assert node._deskew(_msg(with_time=False), CONES) is CONES
     assert node.created == []
 
@@ -67,4 +67,19 @@ def test_car_cloud_waits_for_odom_then_moves_cones(node):
     assert out[0].x > CONES[0].x + 0.2
     assert out[0].height_m == CONES[0].height_m and out[0].sigma_xy == CONES[0].sigma_xy
     node._odom = (time.monotonic() - 1.0, 8.0, 0.0)  # stale
+    assert node._deskew(msg, CONES) is CONES
+
+
+def test_switched_off_leaves_cones_untouched(node):
+    node.params["deskew_cones"] = False
+    node._odom = (time.monotonic(), 8.0, 0.0)
+    assert node._deskew(_msg(with_time=True), CONES) is CONES
+    assert node.created == []
+
+
+def test_times_on_another_clock_leave_cones_untouched(node):
+    msg = _msg(with_time=True)
+    node._deskew(msg, CONES)
+    node._odom = (time.monotonic(), 8.0, 0.0)
+    msg.header.stamp.sec += 5
     assert node._deskew(msg, CONES) is CONES

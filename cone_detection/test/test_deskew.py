@@ -80,6 +80,12 @@ def test_no_timestamp_field_means_no_model():
     assert scan_time_model(data, n, STEP, off, STAMP) is None
 
 
+def test_point_times_on_another_clock_are_rejected():
+    data, n = _cloud(5.0, 0.0, True)
+    assert scan_time_model(data, n, STEP, OFFSETS, STAMP + 0.09) is not None  # end-of-scan stamp
+    assert scan_time_model(data, n, STEP, OFFSETS, STAMP + 5.0) is None
+
+
 def test_standstill_changes_nothing():
     data, n = _cloud(0.0, 0.0, True)
     model = scan_time_model(data, n, STEP, OFFSETS, STAMP)

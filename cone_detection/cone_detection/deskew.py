@@ -18,7 +18,8 @@ the ego speed and yaw rate (constant over the sweep).
 Car bag, 179 consecutive scans at 7-11 m/s: a cone's scan-to-scan jump after
 ego motion went from 29.6 cm median (p90 61.8) to 3.9 cm (p90 8.5).
 
-The sim cloud has no ``timestamp`` field: nothing changes there.
+The sim publishes the same layout and sweep since IFSSIM #916 / #923. A cloud
+without a ``timestamp`` field is left unchanged.
 """
 from __future__ import annotations
 
@@ -26,6 +27,10 @@ import numpy as np
 
 # sensor_msgs/PointField.FLOAT64
 _FLOAT64 = 8
+# A sweep lasts ~90 ms. Point times further than this from the stamp mean the two
+# are on different clocks (driver stamping at receive time, PTP lost): using them
+# would throw the cones metres away.
+_MAX_OFFSET_S = 0.2
 
 
 def scan_time_model(
@@ -41,7 +46,8 @@ def scan_time_model(
 
     ``offsets`` maps field name -> (byte offset, datatype). Returns
     ``(a, b, t_min, t_max)`` in seconds (b in s/rad), or None when the cloud has
-    no f64 ``timestamp`` field or too few valid points.
+    no f64 ``timestamp`` field, too few valid points, or point times more than
+    0.2 s from the stamp.
     """
     ts = offsets.get("timestamp")
     if ts is None or ts[1] != _FLOAT64 or n_points < 2 * stride:
@@ -54,7 +60,7 @@ def scan_time_model(
     t = sub[:, ot:ot + 8].copy().view(np.float64).ravel() - stamp_s
     # Empty returns sit at the origin with a real time: they would pull the fit.
     ok = (x * x + y * y > min_range_m * min_range_m) & np.isfinite(t)
-    if ok.sum() < 20:
+    if ok.sum() < 20 or np.abs(t[ok]).max() > _MAX_OFFSET_S:
         return None
     az = np.arctan2(y[ok], x[ok]).astype(np.float64)
     t = t[ok]

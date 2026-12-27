@@ -168,14 +168,11 @@ class ConeDetectionNode(BaseLifecycleNode):
         for attr in _PUBLISHER_ATTRS:
             setattr(self, attr, None)
         self._sub = None
-        # Per-cone motion compensation (cone_detection/deskew.py). The /odom reader is
-        # created on the first cloud that carries point times, so the sim (no
-        # timestamp field) never pays for it.
-        self.declare_parameter("deskew_cones", True)
-        self.declare_parameter("deskew_odom_topic", "/odom")
+        # Per-cone motion compensation (cone_detection/deskew.py, `deskew_cones`).
+        # The /odom reader is created on the first cloud that carries point times
+        # and kept for the node's life.
         self._sub_odom = None
         self._odom = None  # (receive time s, v m/s, yaw rate rad/s)
-        self._deskew_warned = False
         self._reset_diag()
 
     def _config_from_params(self, base):
@@ -347,8 +344,8 @@ class ConeDetectionNode(BaseLifecycleNode):
     def _deskew(self, msg: PointCloud2, cones: list) -> list:
         """Cones moved to the car frame at ``msg.header.stamp`` (see deskew.py).
 
-        Unchanged when disabled, when the cloud has no point times, or when /odom
-        is missing or older than 0.5 s."""
+        Unchanged when disabled, when the cloud has no usable point times, or when
+        /odom is missing or older than 0.5 s."""
         if not cones or not self.get_parameter("deskew_cones").value:
             return cones
         offsets = {f.name: (f.offset, f.datatype) for f in msg.fields}
@@ -357,7 +354,7 @@ class ConeDetectionNode(BaseLifecycleNode):
         if self._sub_odom is None:
             self._sub_odom = self.create_subscription(
                 Odometry,
-                self.get_parameter("deskew_odom_topic").value,
+                "/odom",
                 self._on_odom,
                 QoSProfile(
                     reliability=QoSReliabilityPolicy.RELIABLE,
@@ -366,19 +363,24 @@ class ConeDetectionNode(BaseLifecycleNode):
                     durability=QoSDurabilityPolicy.VOLATILE,
                 ),
             )
+            return cones
         odom = self._odom
         if odom is None or time.monotonic() - odom[0] > self._ODOM_MAX_AGE_S:
-            if not self._deskew_warned:
-                self.get_logger().warn(
-                    "cone deskew: no recent /odom; cones keep their sweep-time positions"
-                )
-                self._deskew_warned = True
+            self.get_logger().warning(
+                "cone deskew: no recent /odom; cones keep their sweep-time positions",
+                throttle_duration_sec=5.0,
+            )
             return cones
         model = scan_time_model(
             msg.data, msg.width * msg.height, msg.point_step, offsets,
             stamp_seconds(msg.header.stamp),
         )
         if model is None:
+            self.get_logger().warning(
+                "cone deskew: point times unusable or far from the cloud's stamp; "
+                "cones keep their sweep-time positions",
+                throttle_duration_sec=5.0,
+            )
             return cones
         x = np.array([c.x for c in cones], dtype=np.float64)
         y = np.array([c.y for c in cones], dtype=np.float64)

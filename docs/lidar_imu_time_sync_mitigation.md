@@ -87,6 +87,8 @@ Smaller clouds → lower and less-jittery latency, and lower control lag. Comple
 Everything above assumes `/imu` (and therefore the EKF `/odom`) is on DVPC system time. That holds only if the uDV is micro-ROS **time-synced** to the agent. If it publishes on its own clock, `/odom` timestamps are wrong and A cannot help. **Check the instant the board is on `/dev/ttyMicroDV`:** compare `/imu` `header.stamp` to `date +%s` on the DVPC; they must match within milliseconds.
 
 ### D. Per-point deskew (separate, larger scope)
+**Done, per cone (#45):** `cone_detection/deskew.py`, parameter `deskew_cones`. The cloud does carry a per-point `timestamp`. Original note:
+
 Even with a perfect frame stamp, a cloud spans ~100 ms of rotation; a moving car needs per-point-time **deskew** against the IMU to undo intra-scan distortion. Requires the cloud's per-point timestamp field (unconfirmed — verify the `PointCloud2` fields) and a deskew stage before cone detection. Only pursue if A+B leave residual smear at speed.
 
 ### E. Root fix — PTP measurement-time (needs Hesai tool)

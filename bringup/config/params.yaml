@@ -157,4 +157,5 @@ cone_detection_node:
     template_fit_early_exit: true
     template_early_exit_height_small_m: 0.4
     template_early_exit_height_big_m: 0.5
+    deskew_cones: true
     fit_backend: template_dispatch
