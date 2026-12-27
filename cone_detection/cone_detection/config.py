@@ -160,4 +160,9 @@ class ConeDetectionConfig:
     template_early_exit_height_small_m: float = 0.40
     template_early_exit_height_big_m: float = 0.50
 
+    # Move each cone to where the car would have seen it at header.stamp, using the
+    # cloud's per-point times and the /odom speed and yaw rate (deskew.py, #45).
+    # The LiDAR sweeps for ~90 ms, alternating direction. False = off.
+    deskew_cones: bool = True
+
     fit_backend: ConeFitBackend = "template_dispatch"
